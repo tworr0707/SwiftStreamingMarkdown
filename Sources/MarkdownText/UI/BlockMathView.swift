@@ -13,7 +13,7 @@ struct BlockMathView: UIViewRepresentable {
   let color: Color
   let pointSize: CGFloat
 
-  init(compiled: CompiledLatex, color: Color = Color.Theme.Foreground.Primary.Primary750, pointSize: CGFloat = Typography.base.mdFont.pointSize) {
+  init(compiled: CompiledLatex, color: Color = Color.Theme.Foreground.Primary.Primary750, pointSize: CGFloat) {
     self.compiled = compiled
     self.color = color
     self.pointSize = pointSize
@@ -32,6 +32,9 @@ struct BlockMathView: UIViewRepresentable {
   func updateUIView(_ uiView: MTMathUILabel, context: Context) {
     uiView.textColor = UIColor(color)
     uiView.mathList = compiled.mathList
+    if uiView.fontSize != pointSize {
+      uiView.fontSize = pointSize
+    }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: MTMathUILabel, context: Context) -> CGSize? {
@@ -49,7 +52,7 @@ struct BlockMathView: NSViewRepresentable {
   let color: Color
   let pointSize: CGFloat
 
-  init(compiled: CompiledLatex, color: Color = Color.Theme.Foreground.Primary.Primary750, pointSize: CGFloat = Typography.base.mdFont.pointSize) {
+  init(compiled: CompiledLatex, color: Color = Color.Theme.Foreground.Primary.Primary750, pointSize: CGFloat) {
     self.compiled = compiled
     self.color = color
     self.pointSize = pointSize
@@ -68,6 +71,9 @@ struct BlockMathView: NSViewRepresentable {
   func updateNSView(_ nsView: MTMathUILabel, context: Context) {
     nsView.textColor = NSColor(color)
     nsView.mathList = compiled.mathList
+    if nsView.fontSize != pointSize {
+      nsView.fontSize = pointSize
+    }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: MTMathUILabel, context: Context) -> CGSize? {

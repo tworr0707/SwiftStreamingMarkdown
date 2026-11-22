@@ -45,9 +45,9 @@ extension EnvironmentValues {
 
 extension View {
   @ViewBuilder
-  func markdownHorizontalScrollViewport() -> some View {
+  func markdownHorizontalScrollViewport(overflowHint: LocalizedStringKey? = nil) -> some View {
     if #available(iOS 18, macOS 15, *) {
-      modifier(MarkdownHorizontalScrollViewportModifier())
+      modifier(MarkdownHorizontalScrollViewportModifier(overflowHint: overflowHint))
     } else {
       self
     }
@@ -60,10 +60,28 @@ extension View {
 
 @available(iOS 18, macOS 15, *)
 private struct MarkdownHorizontalScrollViewportModifier: ViewModifier {
+  let overflowHint: LocalizedStringKey?
   @Environment(\.displayScale) private var displayScale
   @State private var metrics = MarkdownHorizontalScrollMetrics()
 
   func body(content: Content) -> some View {
+    if let overflowHint {
+      VStack(alignment: .leading, spacing: 4) {
+        viewport(content)
+        if metrics.hasOverflow {
+          Label(overflowHint, systemImage: "arrow.left.and.right")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        }
+      }
+    } else {
+      viewport(content)
+    }
+  }
+
+  private func viewport(_ content: Content) -> some View {
     content
       .environment(\.markdownHorizontalScrollMetrics, metrics)
       .scrollIndicators(.automatic, axes: .horizontal)
