@@ -26,7 +26,7 @@ struct ParagraphView: NSViewRepresentable {
     // paragraph gets its own view instead.
     let view = ParagraphNSView()
     view.onUrlTap = openUrlFunction
-    view.setParagraphContents(contents, lineSpacing: lineSpacing, animatedByWord: false)
+    view.setParagraphContents(layout(coordinator: context.coordinator), animatedByWord: false)
     view.setTextContextMenu(config.resolvedTextContextMenu)
     view.setMarkdownController(markdownController)
 
@@ -42,10 +42,8 @@ struct ParagraphView: NSViewRepresentable {
   }
 
   func updateNSView(_ view: ParagraphNSView, context: Context) {
-    if view.paragraphContents != contents || view.lineSpacing != lineSpacing {
-      let shouldAnimate = view.window != nil && config.shouldAnimateText
-      view.setParagraphContents(contents, lineSpacing: lineSpacing, animatedByWord: shouldAnimate)
-    }
+    let shouldAnimate = view.window != nil && config.shouldAnimateText
+    view.setParagraphContents(layout(coordinator: context.coordinator), animatedByWord: shouldAnimate)
     view.setTextContextMenu(config.resolvedTextContextMenu)
     view.setMarkdownController(markdownController)
   }
@@ -55,28 +53,33 @@ struct ParagraphView: NSViewRepresentable {
       return nil
     }
 
-    if contents != context.coordinator.lastContents || lineSpacing != context.coordinator.lastLineSpacing {
-      context.coordinator.sizeCache.removeAll()
-      context.coordinator.lastContents = contents
-      context.coordinator.lastLineSpacing = lineSpacing
-    }
+    return fittingSize(width: width, coordinator: context.coordinator)
+  }
 
-    let cacheKey = (width * 10).rounded() / 10
-
-    if let cachedSize = context.coordinator.sizeCache[cacheKey] {
+  func fittingSize(width: CGFloat, coordinator: Coordinator) -> CGSize {
+    let layout = layout(coordinator: coordinator)
+    if let cachedSize = coordinator.sizeCache[width] {
       return cachedSize
     }
 
-    let calculatedSize = nsView.measureSize(fittingWidth: width)
-
-    context.coordinator.sizeCache[cacheKey] = calculatedSize
+    let calculatedSize = ParagraphNSView.measureSize(of: layout.text, fittingWidth: width)
+    coordinator.sizeCache[width] = calculatedSize
     return calculatedSize
+  }
+
+  func layout(coordinator: Coordinator) -> ParagraphLayout {
+    if let current = coordinator.layout, current.matches(contents: contents, lineSpacing: lineSpacing) {
+      return current
+    }
+    let layout = ParagraphLayout(contents: contents, lineSpacing: lineSpacing)
+    coordinator.layout = layout
+    coordinator.sizeCache.removeAll()
+    return layout
   }
 
   class Coordinator {
     var sizeCache: [CGFloat: CGSize] = [:]
-    var lastContents: NSMutableAttributedString?
-    var lastLineSpacing: CGFloat?
+    var layout: ParagraphLayout?
   }
 }
 

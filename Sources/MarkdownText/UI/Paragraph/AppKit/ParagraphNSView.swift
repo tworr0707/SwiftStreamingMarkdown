@@ -10,6 +10,32 @@ import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct ParagraphLayout {
+  private let source: NSAttributedString
+  private let lineSpacing: CGFloat?
+  let text: NSAttributedString
+
+  init(contents: NSAttributedString, lineSpacing: CGFloat? = nil) {
+    let source = NSAttributedString(attributedString: contents)
+    self.source = source
+    self.lineSpacing = lineSpacing
+    if let lineSpacing, source.length > 0 {
+      let styled = NSMutableAttributedString(attributedString: source)
+      let style = NSMutableParagraphStyle()
+      style.lineSpacing = lineSpacing
+      style.alignment = .left
+      styled.addAttribute(.paragraphStyle, value: style.copy(), range: NSRange(location: 0, length: styled.length))
+      text = NSAttributedString(attributedString: styled)
+    } else {
+      text = source
+    }
+  }
+
+  func matches(contents: NSAttributedString, lineSpacing: CGFloat?) -> Bool {
+    self.lineSpacing == lineSpacing && source.isEqual(to: contents)
+  }
+}
+
 private struct CachedParagraphNSViewSize {
   let size: CGSize
   let targetWidth: CGFloat
@@ -19,8 +45,7 @@ class ParagraphNSView: NSTextView {
   private static let jsonEncoder = JSONEncoder()
   static let animationDuration: CFTimeInterval = ParagraphAnimationConstants.fadeInDuration
 
-  private(set) var paragraphContents: NSMutableAttributedString = NSMutableAttributedString()
-  private(set) var lineSpacing: CGFloat?
+  private var paragraphContents = NSAttributedString()
   private var activeAnimations: [FadeAnimationData] = []
   private var fadeAnimationDisplayLink: CADisplayLink?
   private var cachedSize: CachedParagraphNSViewSize?
@@ -79,7 +104,12 @@ class ParagraphNSView: NSTextView {
     return measuredSize
   }
 
-  /// Measures the size required to lay out the current content within `width`.
+  func measureSize(fittingWidth width: CGFloat) -> CGSize {
+    guard let textStorage else { return .zero }
+    return Self.measureSize(of: textStorage, fittingWidth: width)
+  }
+
+  /// Measures the supplied styled text independently of the native view's frame and contents.
   ///
   /// Uses a dedicated, throwaway layout stack instead of the view's own text container.
   /// The display container has `widthTracksTextView = true`, so its width follows the
@@ -87,11 +117,11 @@ class ParagraphNSView: NSTextView {
   /// measured before it has been given a frame (e.g. mid navigation transition) that
   /// tracked width is `0`, which yields a zero height and collapses the paragraph. A
   /// standalone container whose width we set directly always measures correctly.
-  func measureSize(fittingWidth width: CGFloat) -> CGSize {
-    guard let textStorage, textStorage.length > 0, width > 0, width.isFinite else {
+  static func measureSize(of text: NSAttributedString, fittingWidth width: CGFloat) -> CGSize {
+    guard text.length > 0, width > 0, width.isFinite else {
       return .zero
     }
-    let measuringTextStorage = NSTextStorage(attributedString: textStorage)
+    let measuringTextStorage = NSTextStorage(attributedString: text)
     let measuringLayoutManager = NSLayoutManager()
     let measuringContainer = NSTextContainer(size: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude))
     measuringContainer.lineFragmentPadding = 0
@@ -114,22 +144,12 @@ class ParagraphNSView: NSTextView {
 
   // MARK: - Content Update
 
-  func setParagraphContents(_ newContents: NSMutableAttributedString, lineSpacing: CGFloat? = nil, animatedByWord: Bool) {
+  func setParagraphContents(_ layout: ParagraphLayout, animatedByWord: Bool) {
+    let finalString = layout.text
+    guard !paragraphContents.isEqual(to: finalString) else { return }
     AppAppearance.update(appearance: effectiveAppearance)
-
-    guard paragraphContents != newContents || self.lineSpacing != lineSpacing else {
-      return
-    }
-    self.paragraphContents = newContents
-    self.lineSpacing = lineSpacing
-
+    paragraphContents = finalString
     let oldLength = textStorage?.length ?? 0
-    let finalString: NSMutableAttributedString
-    if lineSpacing != nil {
-      finalString = applyLineSpacing(to: newContents, lineSpacing: lineSpacing)
-    } else {
-      finalString = newContents
-    }
 
     tearDownDisplayLink()
     invalidateCachedSize()
@@ -164,19 +184,6 @@ class ParagraphNSView: NSTextView {
     } else {
       activeAnimations.removeAll()
     }
-  }
-
-  // MARK: - Line Spacing
-
-  private func applyLineSpacing(to attributedString: NSMutableAttributedString, lineSpacing: CGFloat?) -> NSMutableAttributedString {
-    let result = NSMutableAttributedString(attributedString: attributedString)
-    if let lineSpacing {
-      let paragraphStyle = NSMutableParagraphStyle()
-      paragraphStyle.lineSpacing = lineSpacing
-      paragraphStyle.alignment = .left
-      result.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: result.length))
-    }
-    return result
   }
 
   // MARK: - View Setup
