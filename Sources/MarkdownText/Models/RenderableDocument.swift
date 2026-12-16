@@ -79,7 +79,7 @@ private extension MarkdownRenderable {
       return LatexCompilationSummary(totalExpressions: 1, failedExpressions: 0, failureCodes: [])
     case .paragraph(_, let content), .heading(_, _, let content):
       return content.latexCompilationSummary
-    case .orderedList(_, let items), .unorderedList(_, let items, _):
+    case .orderedList(_, _, let items), .unorderedList(_, let items, _):
       return items.reduce(.empty) { partial, item in
         partial.merging(item.children.latexCompilationSummary)
       }
@@ -87,13 +87,30 @@ private extension MarkdownRenderable {
       return (headers + rows.flatMap { $0 }).reduce(.empty) {
         $0.merging($1.latexCompilationSummary)
       }
-    case .codeBlock, .thematicBreak, .blockQuote, .image:
+    case .blockQuote(_, let children):
+      return children.latexCompilationSummary
+    case .codeBlock, .thematicBreak, .image:
       return .empty
     }
   }
 }
 
 private extension NSAttributedString {
+  var selectionText: String {
+    let text = string as NSString
+    var result = ""
+    enumerateAttribute(.attachment, in: NSRange(location: 0, length: length), options: []) { value, range, _ in
+      if let citation = value as? InlineCitationAttachment, let title = citation.citationData?.title {
+        result += title
+      } else if let math = value as? LatexAttachment {
+        result += math.compiled.source
+      } else {
+        result += text.substring(with: range)
+      }
+    }
+    return result
+  }
+
   var latexCompilationSummary: LatexCompilationSummary {
     var successes = 0
     var failures = 0
@@ -136,21 +153,21 @@ extension MarkdownRenderable {
   var plainText: String? {
     switch self {
     case .paragraph(_, let content), .heading(_, _, let content):
-      return content.string
+      return content.selectionText
     case .latex(_, let content):
       return content.source
-    case .orderedList(_, let items):
+    case .orderedList(_, _, let items):
       return items.plainText(separator: "\n")
     case .unorderedList(_, let items, _):
       return items.plainText(separator: "\n")
     case .codeBlock(_, _, let code):
       return code
     case .table(_, let headers, let rows, _):
-      let headerLine = headers.map { $0.string }.joined(separator: "\t")
-      let rowLines = rows.map { row in row.map { $0.string }.joined(separator: "\t") }
+      let headerLine = headers.map { $0.selectionText }.joined(separator: "\t")
+      let rowLines = rows.map { row in row.map { $0.selectionText }.joined(separator: "\t") }
       return ([headerLine] + rowLines).joined(separator: "\n")
-    case .blockQuote(_, let item):
-      return item.quoteType.plainText
+    case .blockQuote(_, let children):
+      return children.compactMap(\.plainText).joined(separator: "\n")
     case .thematicBreak:
       return nil
     case .image(_, let data):
@@ -168,28 +185,19 @@ private extension Array where Element == MarkdownListItem {
   }
 }
 
-private extension BlockQuoteType {
-  var plainText: String {
-    switch self {
-    case .text(let text):
-      return text
-    case .nested(let items):
-      return items.map { $0.plainText }.joined(separator: "\n")
-    }
-  }
-}
-
 extension MarkdownRenderable {
   func extractAttributedStrings() -> [NSAttributedString] {
     switch self {
     case .paragraph(_, let str):
       return [str]
-    case .orderedList(_, let items):
+    case .orderedList(_, _, let items):
       return items.flatMap { $0.attributedStrings() }
     case .unorderedList(_, let items, _):
       return items.flatMap { $0.attributedStrings() }
     case .table(_, let headers, let rows, _):
       return headers + rows.flatMap { $0 }
+    case .blockQuote(_, let children):
+      return children.flatMap { $0.extractAttributedStrings() }
     default:
       return []
     }

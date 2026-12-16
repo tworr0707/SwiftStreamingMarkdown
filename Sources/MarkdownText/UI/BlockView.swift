@@ -11,13 +11,15 @@ struct BlockView: View {
   @Environment(\.markdownConfig) var config: MarkdownRenderConfig
 
   let renderables: [MarkdownRenderable]
+  let spacing: CGFloat?
 
-  init(renderables: [MarkdownRenderable]) {
+  init(renderables: [MarkdownRenderable], spacing: CGFloat? = nil) {
     self.renderables = renderables
+    self.spacing = spacing
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: config.blockSpacing) {
+    VStack(alignment: .leading, spacing: spacing ?? config.blockSpacing) {
       ForEach(renderables) { renderable in
         SingleBlockView(renderable: renderable)
       }
@@ -56,8 +58,8 @@ struct SingleBlockView: View {
           .markdownHorizontalScrollContent()
         }
         .markdownHorizontalScrollViewport(overflowHint: "Scroll to see full equation")
-      case .orderedList(_, let items):
-        OrderedListView(items: items)
+      case .orderedList(_, let startIndex, let items):
+        OrderedListView(items: items, startIndex: startIndex)
       case .unorderedList(_, let items, let nestedLevel):
         UnorderedListView(items: items, nestedLevel: nestedLevel)
       case .codeBlock(_, let language, let code):
@@ -69,8 +71,8 @@ struct SingleBlockView: View {
         TableView(headings: headers,
                   rows: rows,
                   rawMarkdown: rawMarkdown)
-      case .blockQuote(_, let item):
-        BlockQuoteView(item: item)
+      case .blockQuote(_, let children):
+        BlockQuoteView(children: children)
       case .image(let id, let data):
         BlockImageView(data: data)
           .id(id)

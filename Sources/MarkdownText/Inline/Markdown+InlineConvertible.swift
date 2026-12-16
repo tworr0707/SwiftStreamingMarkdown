@@ -104,7 +104,8 @@ extension Markdown.Link: InlineConvertible {
     }
 
     let coder = config.citationConfig.coder
-    if config.citationConfig.isEnabled, self.isInlineCitation(coder: coder) {
+    let isCitation = self.isInlineCitation(coder: coder)
+    if config.citationConfig.isEnabled, isCitation {
       // Extract title from URL query parameters for new attachment citation format
       if let attachmentData = coder.decode(linkDestination: destination),
          let citationAttachment = InlineCitationAttachment(citationData: attachmentData, citationConfig: config.citationConfig) {
@@ -123,6 +124,9 @@ extension Markdown.Link: InlineConvertible {
       container[.font] = config.inlineStyle.linkTextFont
       container[.foregroundColor] = MDColor(config.inlineStyle.linkTextColor)
       container[.underlineStyle] = config.inlineStyle.linkUnderlineStyle.rawValue
+      if isCitation, let title = coder.decode(linkDestination: destination)?.title {
+        return NSMutableAttributedString(string: title).mergingAttributes(container)
+      }
       return buildAttributedString()
     }
   }

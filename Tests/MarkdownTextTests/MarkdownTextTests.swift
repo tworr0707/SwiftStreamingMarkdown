@@ -172,39 +172,9 @@ final class MarkdownTextTests: XCTestCase {
     """
 
     let document = await parser.parse(text: markdown)
-
-    // Find the BlockQuote in the parsed document
-    var blockQuote: BlockQuote?
-    for child in document.children {
-      if let foundBlockQuote = child as? BlockQuote {
-        blockQuote = foundBlockQuote
-        break
-      }
-    }
-
-    guard let blockQuote = blockQuote else {
-      XCTFail("Expected to find a BlockQuote in the parsed markdown")
-      return
-    }
-
-    // Test the quoteTypes property (this was the main bug)
-    let quoteTypes = blockQuote.quoteTypes
-
-    // Extract the text from the quote types
-    var extractedText = ""
-    switch quoteTypes {
-    case .nested(let types):
-      for type in types {
-        switch type {
-        case .text(let text):
-          extractedText = text
-        default:
-          break
-        }
-      }
-    default:
-      XCTFail("Expected nested quote types")
-    }
+    let rendered = await RenderableDocument(document: document, config: .default)
+    XCTAssertTrue(rendered.containsBlockQuote)
+    let extractedText = rendered.plainText
 
     // Verify that the extracted text contains the citation titles, not UUIDs
     XCTAssertTrue(

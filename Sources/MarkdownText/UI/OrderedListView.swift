@@ -10,12 +10,13 @@ struct OrderedListView: View {
 
   let items: [MarkdownListItem]
   @Environment(\.markdownConfig) var config: MarkdownRenderConfig
+  var startIndex: UInt = 1
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8, content: {
       ForEach(0..<items.count, id: \.self) { idx in
         HStack(alignment: .centerOfFirstLine, spacing: 11) {
-          Text(verbatim: "\(idx+1).")
+          Text(verbatim: "\(startIndex + UInt(idx)).")
             .font(config.orderedListStyle.textFonts, bold: true)
             .foregroundStyle(config.orderedListStyle.textColor)
             .transition(.opacity)

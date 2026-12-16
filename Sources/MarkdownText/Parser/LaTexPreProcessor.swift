@@ -48,7 +48,7 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
   ) -> String {
     var output: [String] = []
     var ordinary: [String] = []
-    var fence: String?
+    var fence: (marker: String, quoteDepth: Int)?
 
     func flushOrdinary() {
       guard !ordinary.isEmpty else { return }
@@ -57,17 +57,21 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
     }
 
     for line in input.components(separatedBy: "\n") {
-      let trimmed = line.trimmingCharacters(in: .whitespaces)
-      if let currentFence = fence {
+      let (quoteDepth, content) = fenceLine(line)
+      if let currentFence = fence, quoteDepth >= currentFence.quoteDepth {
         output.append(line)
-        if trimmed.hasPrefix(currentFence) {
+        if quoteDepth == currentFence.quoteDepth,
+           let character = currentFence.marker.first,
+           content.hasPrefix(currentFence.marker),
+           content.drop(while: { $0 == character }).isEmpty {
           fence = nil
         }
         continue
       }
-      if let marker = openingFence(trimmed) {
+      fence = nil
+      if let marker = openingFence(content) {
         flushOrdinary()
-        fence = marker
+        fence = (marker, quoteDepth)
         output.append(line)
       } else {
         ordinary.append(line)
@@ -75,6 +79,22 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
     }
     flushOrdinary()
     return output.joined(separator: "\n")
+  }
+
+  // Remove quote markers for fence detection only. The parser still needs the
+  // original lines, including any deeper markers that are literal code.
+  private func fenceLine(_ line: String) -> (depth: Int, content: String) {
+    var body = line[...]
+    var depth = 0
+    while true {
+      let candidate = body.drop(while: { $0 == " " })
+      guard body.distance(from: body.startIndex, to: candidate.startIndex) <= 3,
+            candidate.first == ">" else { break }
+      body = candidate.dropFirst()
+      if body.first == " " || body.first == "\t" { body = body.dropFirst() }
+      depth += 1
+    }
+    return (depth, body.trimmingCharacters(in: .whitespaces))
   }
 
   private func processBlockMath(
@@ -240,9 +260,9 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
   }
 
   private func openingFence(_ line: String) -> String? {
-    if line.hasPrefix("```") { return "```" }
-    if line.hasPrefix("~~~") { return "~~~" }
-    return nil
+    guard let character = line.first, character == "`" || character == "~" else { return nil }
+    let marker = line.prefix(while: { $0 == character })
+    return marker.count >= 3 ? String(marker) : nil
   }
 
   private func runEnd(
