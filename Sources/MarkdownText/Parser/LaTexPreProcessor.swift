@@ -146,8 +146,9 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
       if quoteDepth > 0 {
         return continuation + (isFirstInline ? line : removingQuoteMarkers(from: line, depth: quoteDepth))
       }
-      let isAfterListMarker = continuation != prefix
-      return isFirstInline && isAfterListMarker ? continuation + line : line
+      // A line with less indentation than its fence would end a list item.
+      let indentation = line.prefix(while: \.isWhitespace).count
+      return indentation < continuation.count ? continuation + line.dropFirst(indentation) : line
     }
     return "\(prefix)```\(language)\n\(body.joined(separator: "\n"))\n\(continuation)```"
   }

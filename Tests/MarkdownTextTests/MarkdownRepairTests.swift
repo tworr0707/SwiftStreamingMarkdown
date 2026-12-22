@@ -94,6 +94,20 @@ final class MarkdownRepairTests: XCTestCase {
     XCTAssertEqual(listFence.latexCompilationSummary.totalExpressions, 1)
   }
 
+  func testOneLineBlockMathStaysInsideItsListItem() async {
+    let document = await render("""
+    1. **First**
+       \\[a^2\\]
+
+    2. **Second**
+       $$b^2$$
+    """)
+    XCTAssertEqual(document.latexCompilationSummary.totalExpressions, 2)
+    XCTAssertEqual(document.latexCompilationSummary.failedExpressions, 0)
+    XCTAssertEqual(document.renderables.count, 1)
+    guard case .orderedList = document.renderables.first else { return XCTFail("Expected one list") }
+  }
+
   func testStrayBacktickDoesNotDisableLaterMath() async {
     let document = await render("A stray ` tick.\n\nThen \\(x^2\\).")
     XCTAssertEqual(document.latexCompilationSummary.totalExpressions, 1)

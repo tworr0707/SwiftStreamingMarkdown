@@ -30,47 +30,77 @@ final class LatexAttachment: NSTextAttachment {
     self.lightTextColor = lightTextColor
     self.darkTextColor = darkTextColor
     super.init(data: Data(), ofType: UTType.data.identifier)
+    #if canImport(AppKit) && !canImport(UIKit)
+    allowsTextAttachmentView = false
+    #endif
   }
 
   required init?(coder: NSCoder) {
     nil
   }
 
-  /// The equation's frame relative to the text baseline. `MTMathUILabel`
-  /// centres its content vertically, so the spare height is split evenly.
+  /// The equation's frame relative to the text baseline. The label decides
+  /// where its content sits, including the minimum height of short symbols.
   static func baselineBounds(for label: MTMathUILabel) -> CGRect {
     #if canImport(UIKit)
     label.sizeToFit()
-    let size = label.bounds.size
+    let content = label.bounds.size
+    #elseif canImport(AppKit)
+    let content = label.intrinsicContentSize
+    #endif
+    let size = CGSize(width: content.width.rounded(.up), height: content.height.rounded(.up) + 1)
+    #if canImport(UIKit)
+    label.bounds.size = size
+    label.setNeedsLayout()
     label.layoutIfNeeded()
     #elseif canImport(AppKit)
-    let size = label.intrinsicContentSize
     label.frame.size = size
+    label.needsLayout = true
     label.layoutSubtreeIfNeeded()
     #endif
-    let height = size.height.rounded(.up) + 1
-    let descent = label.displayList?.descent ?? 0
-    return CGRect(x: 0, y: -(descent + (height - size.height) / 2), width: size.width.rounded(.up), height: height)
+    return CGRect(origin: CGPoint(x: 0, y: -(label.displayList?.position.y ?? 0)), size: size)
   }
 
   #if canImport(AppKit) && !canImport(UIKit)
-  private lazy var textKit1Bounds: CGRect = {
+  /// The laid-out equation. `ParagraphNSView` uses TextKit 1, so macOS draws
+  /// it with the text. A separate view per equation can keep a blank first
+  /// draw, which hides short symbols.
+  private lazy var equation: (bounds: CGRect, image: NSImage) = {
     let label = MTMathUILabel()
     label.mathList = compiled.mathList
     label.displayErrorInline = false
     label.fontSize = fontSize
-    return Self.baselineBounds(for: label)
+    let bounds = Self.baselineBounds(for: label)
+    let display = label.displayList
+    let color = resolvedTextColor
+    let image = NSImage(size: bounds.size, flipped: false) { _ in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      // Resolve the dynamic colour for the appearance that is drawing.
+      display?.textColor = NSColor(cgColor: color.cgColor) ?? color
+      context.saveGState()
+      display?.draw(context)
+      context.restoreGState()
+      return true
+    }
+    image.cacheMode = .never
+    return (bounds, image)
   }()
 
-  /// `ParagraphNSView` lays text out with `NSLayoutManager`, which asks the
-  /// attachment for its bounds instead of the view provider.
   override func attachmentBounds(
     for textContainer: NSTextContainer?,
     proposedLineFragment lineFrag: NSRect,
     glyphPosition position: NSPoint,
     characterIndex charIndex: Int
   ) -> NSRect {
-    textKit1Bounds
+    equation.bounds
+  }
+
+  override func image(
+    forBounds imageBounds: NSRect,
+    textContainer: NSTextContainer?,
+    characterIndex charIndex: Int
+  ) -> NSImage? {
+    equation.image
   }
   #endif
 }

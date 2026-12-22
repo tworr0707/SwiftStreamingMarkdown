@@ -8,7 +8,6 @@ import AppKit
 import iosMath
 import QuartzCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ParagraphLayout {
   private let source: NSAttributedString
@@ -189,10 +188,6 @@ class ParagraphNSView: NSTextView {
   // MARK: - View Setup
 
   private func setupView() {
-    if NSTextAttachment.textAttachmentViewProviderClass(forFileType: UTType.data.identifier) == nil {
-      NSTextAttachment.registerViewProviderClass(LatexViewProvider.self, forFileType: UTType.data.identifier)
-    }
-
     isEditable = false
     isSelectable = true
     drawsBackground = false
