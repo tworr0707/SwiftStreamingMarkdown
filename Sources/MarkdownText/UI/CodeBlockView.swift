@@ -23,7 +23,22 @@ struct CodeBlockView: View {
   let onCodeCopied: (() -> Void)?
 
   @State var copied: Bool = false
-  @State private var highlighted: HighlightedCode?
+  @State private var highlighted: (style: HighlightStyle, result: HighlightedCode)?
+
+  private struct HighlightStyle: Equatable {
+    let language: String
+    let theme: CodeBlockConfig.Theme
+    let scheme: ColorScheme
+  }
+
+  private struct HighlightRequest: Equatable {
+    let code: String
+    let style: HighlightStyle
+  }
+
+  private var highlightStyle: HighlightStyle {
+    HighlightStyle(language: language, theme: config.codeBlockConfig.theme, scheme: colorScheme)
+  }
   @StateObject private var taskManager: HighlightTaskManager = HighlightTaskManager()
 
   init(language: String, code: String, onCodeCopied: (() -> Void)? = nil) {
@@ -43,17 +58,19 @@ struct CodeBlockView: View {
   /// Highlighted text only for the current code. While code streams in, the
   /// new tail stays plain until its own highlighting is ready.
   private var displayText: AttributedString {
-    guard let highlighted, displayCode.hasPrefix(highlighted.code) else {
+    guard let highlighted, highlighted.style == highlightStyle,
+          displayCode.hasPrefix(highlighted.result.code) else {
       return AttributedString(displayCode)
     }
-    return highlighted.text + AttributedString(String(displayCode.dropFirst(highlighted.code.count)))
+    let result = highlighted.result
+    return result.text + AttributedString(String(displayCode.dropFirst(result.code.count)))
   }
 
-  private func updateHighlight(code: String, scheme: ColorScheme) async {
-    let colors = config.codeBlockConfig.theme.highlightColors(for: scheme)
-    await taskManager.enqueueCode(code, language: language, colors: colors) { result in
-      guard displayCode.hasPrefix(result.code) else { return }
-      highlighted = result
+  private func updateHighlight(_ request: HighlightRequest) async {
+    let style = request.style
+    let colors = style.theme.highlightColors(for: style.scheme)
+    await taskManager.enqueueCode(request.code, language: style.language, colors: colors) { result in
+      highlighted = (style, result)
     }
   }
 
@@ -94,6 +111,7 @@ struct CodeBlockView: View {
   }
 
   var body: some View {
+    let request = HighlightRequest(code: displayCode, style: highlightStyle)
     VStack(spacing: 0) {
       HStack(alignment: .top) {
         Text(language)
@@ -154,26 +172,9 @@ struct CodeBlockView: View {
         }
       }
     })
-    .onChange(of: code, perform: { value in
-      Task {
-        await updateHighlight(code: Self.trimmed(value), scheme: colorScheme)
-      }
-    })
-    .onChange(of: colorScheme, perform: { newValue in
-      Task {
-        await updateHighlight(code: displayCode, scheme: newValue)
-      }
-    })
-    .onChange(of: config, perform: { _ in
-      Task {
-        await updateHighlight(code: displayCode, scheme: colorScheme)
-      }
-    })
-    .onAppear(perform: {
-      Task {
-        await updateHighlight(code: displayCode, scheme: colorScheme)
-      }
-    })
+    .task(id: request) {
+      await updateHighlight(request)
+    }
   }
 }
 

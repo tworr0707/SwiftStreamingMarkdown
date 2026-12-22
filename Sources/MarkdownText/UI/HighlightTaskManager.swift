@@ -35,6 +35,7 @@ actor HighlightTaskManager: ObservableObject {
     colors: HighlightColors,
     completion: @escaping @MainActor (HighlightedCode) -> Void
   ) {
+    guard !Task.isCancelled else { return }
     latest = Request(code: code, language: language, colors: colors, completion: completion)
     if !isProcessing {
       Task {
