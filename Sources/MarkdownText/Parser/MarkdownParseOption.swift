@@ -24,19 +24,34 @@ public struct MarkdownParseOption {
   ///   Defaults to `false`.
   public let imageSupport: Bool
 
+  /// Whether to replace straight quotes, `--` and `...` with typographic
+  /// punctuation. Turn this off when text can contain command-line flags or
+  /// other literal punctuation. Defaults to `true`.
+  public let smartPunctuation: Bool
+
+  /// Whether `~text~` strikes text through, as `~~text~~` does. Turn this off
+  /// when a single tilde means "about", as in `5~10`. Defaults to `true`.
+  public let singleTildeStrikethrough: Bool
+
   /// Create a new parse option.
   /// - Parameters:
   ///   - speculativeRewrite: See `speculativeRewrite`.
   ///   - latexMatchingRules: See `latexMatchingRules`. Defaults to every supported rule.
   ///   - imageSupport: See `imageSupport`. Experimental; defaults to `false`.
+  ///   - smartPunctuation: See `smartPunctuation`. Defaults to `true`.
+  ///   - singleTildeStrikethrough: See `singleTildeStrikethrough`. Defaults to `true`.
   public init(
     speculativeRewrite: Bool,
     latexMatchingRules: [LatexMatching] = LatexMatching.allCases,
-    imageSupport: Bool = false
+    imageSupport: Bool = false,
+    smartPunctuation: Bool = true,
+    singleTildeStrikethrough: Bool = true
   ) {
     self.speculativeRewrite = speculativeRewrite
     self.latexMatchingRules = latexMatchingRules
     self.imageSupport = imageSupport
+    self.smartPunctuation = smartPunctuation
+    self.singleTildeStrikethrough = singleTildeStrikethrough
   }
 
   /// The set of delimiter forms the LaTeX preprocessor will recognize. Omitting

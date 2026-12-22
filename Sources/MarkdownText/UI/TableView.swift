@@ -5,6 +5,7 @@
 
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -23,16 +24,19 @@ struct TableView: View {
   let headings: [AttributedString]
   let rows: [[RowContent]]
   let columnMaxWidths: [Int: CGFloat]
+  let alignments: [MarkdownColumnAlignment]
 
   private let defaultMaxColumnWidth: CGFloat = 200
-  @State private var scrollWidth: CGFloat = 0
+  @State private var availableWidth: CGFloat = 0
   @State private var isExpanded: Bool = false
   @State private var isCopyPressed: Bool = false
   @State private var isCopyScaled: Bool = false
+  @State private var isExporting: Bool = false
 
   private let rawMarkdown: String
+  private let content: MarkdownTableContent
 
-  init(headings: [NSMutableAttributedString], rows: [[NSMutableAttributedString]], columnMaxWidths: [Int: CGFloat] = [:], rawMarkdown: String = "") {
+  init(headings: [NSMutableAttributedString], rows: [[NSMutableAttributedString]], columnMaxWidths: [Int: CGFloat] = [:], rawMarkdown: String = "", alignments: [MarkdownColumnAlignment] = []) {
     self.headings = headings.map { AttributedString($0) }
     self.rows = rows.map { row in
       row.map { content in
@@ -46,6 +50,12 @@ struct TableView: View {
 
     self.columnMaxWidths = columnMaxWidths
     self.rawMarkdown = rawMarkdown
+    self.alignments = alignments
+    self.content = MarkdownTableContent(headers: headings, rows: rows, alignments: alignments)
+  }
+
+  private func alignment(at column: Int) -> MarkdownColumnAlignment {
+    alignments.indices.contains(column) ? alignments[column] : .leading
   }
 
   private var numOfRows: Int {
@@ -57,13 +67,12 @@ struct TableView: View {
       Text(headings[colIdx])
         .foregroundStyle(config.tableStyle.headerTextColor)
         .lineLimit(nil)
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .multilineTextAlignment(alignment(at: colIdx).text)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(at: colIdx).header)
         .if(config.shouldAnimateText) { view in
           view.fadeInTextTransition(attributedString: headings[colIdx])
         }
         .accessibilityValue(String.itemPositionInTable(rowIndex: 1, totalRow: numOfRows + 1, columnIndex: colIdx + 1, totalColumn: headings.count))
-      Spacer()
     }
     .padding(12)
     .id("\(colIdx)-heading")
@@ -74,7 +83,7 @@ struct TableView: View {
   @ViewBuilder
   var gridView: some View {
     VStack(alignment: .leading, spacing: 0) {
-      TableLayout(columnCount: headings.count, columnMaxWidths: self.actualColumnMaxWidths()) {
+      TableLayout(columnCount: headings.count, columnMaxWidths: columnWidthLimits, availableWidth: availableWidth) {
         ForEach(0..<headings.count, id: \.self) { colIdx in
           headerView(colIdx: colIdx)
         }
@@ -88,15 +97,8 @@ struct TableView: View {
     }
   }
 
-  private func actualColumnMaxWidths() -> [CGFloat] {
-    let averageWidth = scrollWidth / CGFloat(headings.count)
-    var actualColumnMaxWidths = Array(repeating: CGFloat(0), count: headings.count)
-    for idx in 0..<headings.count {
-      let maxColumnWidth = columnMaxWidths[idx] ?? defaultMaxColumnWidth
-      actualColumnMaxWidths[idx] = max(averageWidth, maxColumnWidth)
-    }
-
-    return actualColumnMaxWidths
+  private var columnWidthLimits: [CGFloat] {
+    (0..<headings.count).map { columnMaxWidths[$0] ?? defaultMaxColumnWidth }
   }
 
   @ViewBuilder
@@ -105,10 +107,9 @@ struct TableView: View {
     switch content {
     case .containsAttachment(let nsAttributedString):
       HStack(spacing: 0) {
-        ParagraphView(contents: applyTypographyThemingAndGetContent(nsAttributedString))
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        ParagraphView(contents: applyTypographyThemingAndGetContent(nsAttributedString, alignment: alignment(at: colIdx)))
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(at: colIdx).cell)
           .accessibilityValue(String.itemPositionInTable(rowIndex: rowIdx + 2, totalRow: numOfRows + 1, columnIndex: colIdx + 1, totalColumn: headings.count))
-        Spacer()
       }
       .frame(maxHeight: .infinity)
       .padding(12)
@@ -119,13 +120,12 @@ struct TableView: View {
         Text(attributedString)
           .foregroundStyle(config.tableStyle.regularTextColor)
           .lineLimit(nil)
-          .multilineTextAlignment(.leading)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .multilineTextAlignment(alignment(at: colIdx).text)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(at: colIdx).cell)
           .if(config.shouldAnimateText) { view in
             view.fadeInTextTransition(attributedString: attributedString)
           }
           .accessibilityValue(String.itemPositionInTable(rowIndex: rowIdx + 2, totalRow: numOfRows + 1, columnIndex: colIdx + 1, totalColumn: headings.count))
-        Spacer()
       }
       .frame(maxHeight: .infinity)
       .padding(12)
@@ -168,18 +168,15 @@ struct TableView: View {
             .stroke(config.tableStyle.borderColor, lineWidth: 1)
         )
         .cornerRadius(12)
-        .onWidthChange { newWidth in
-          scrollWidth = newWidth
-        }
     }
     .background {
       GeometryReader { geo in
         Color.clear
           .onAppear {
-            scrollWidth = geo.size.width
+            availableWidth = geo.size.width
           }
           .onChange(of: geo.size.width) { newValue in
-            scrollWidth = newValue
+            availableWidth = newValue
           }
       }
     }
@@ -189,6 +186,7 @@ struct TableView: View {
 
   private var tableCopyButton: some View {
     Button(action: {
+      guard MarkdownClipboard.write(content.markdown) else { return }
       controller?.onTableCopyTap(content: rawMarkdown)
       isCopyPressed = true
       withAnimation(.easeInOut(duration: 0.2)) {
@@ -219,10 +217,12 @@ struct TableView: View {
     })
     .frame(width: 32, height: 32)
     .contentShape(Rectangle())
+    .accessibilityLabel(Text(String.codeCopyLabel))
   }
 
   private var tableDownloadButton: some View {
     Button(action: {
+      isExporting = true
       controller?.onTableDownloadTap(content: rawMarkdown)
     }, label: {
       Image("downloadArrow", bundle: .module)
@@ -233,6 +233,38 @@ struct TableView: View {
     })
     .frame(width: 32, height: 32)
     .contentShape(Rectangle())
+    .fileExporter(
+      isPresented: $isExporting,
+      document: MarkdownTableFile(csv: content.csv),
+      contentType: .commaSeparatedText,
+      defaultFilename: "Table"
+    ) { _ in }
+  }
+}
+
+private extension MarkdownColumnAlignment {
+  var text: TextAlignment {
+    switch self {
+    case .leading: .leading
+    case .center: .center
+    case .trailing: .trailing
+    }
+  }
+
+  var header: Alignment {
+    switch self {
+    case .leading: .leading
+    case .center: .center
+    case .trailing: .trailing
+    }
+  }
+
+  var cell: Alignment {
+    switch self {
+    case .leading: .topLeading
+    case .center: .top
+    case .trailing: .topTrailing
+    }
   }
 }
 
@@ -273,7 +305,9 @@ struct TableLayout: Layout {
   }
 
   let columnCount: Int
+  /// The width a wrapping column keeps when the table must scroll.
   let columnMaxWidths: [CGFloat]
+  let availableWidth: CGFloat
 
   private let defaultRowHeight: CGFloat = 44
 
@@ -286,9 +320,11 @@ struct TableLayout: Layout {
       for col in 0..<columnCount {
         let index = row * columnCount + col
         let size = subviews[index].sizeThatFits(.unspecified)
-        columnWidths[col] = min(max(columnWidths[col], size.width), columnMaxWidths[col])
+        columnWidths[col] = max(columnWidths[col], size.width)
       }
     }
+
+    columnWidths = Self.fittedWidths(natural: columnWidths, limits: columnMaxWidths, available: availableWidth)
 
     var rowHeights = Array(repeating: CGFloat(0), count: rowCount)
     for row in 0..<rowCount {
@@ -303,6 +339,27 @@ struct TableLayout: Layout {
     }
 
     return CacheData(columnWidths: columnWidths, rowHeights: rowHeights)
+  }
+
+  /// Gives each column its natural width when the table fits. Otherwise narrow
+  /// columns keep theirs and wide columns share what is left, but never shrink
+  /// below their limit; the table then scrolls.
+  static func fittedWidths(natural: [CGFloat], limits: [CGFloat], available: CGFloat) -> [CGFloat] {
+    guard available <= 0 || natural.reduce(0, +) > available else { return natural }
+    let minimums = zip(natural, limits).map { min($0, $1) }
+    var widths = minimums
+    var spare = available - minimums.reduce(0, +)
+    var growing = natural.indices.filter { natural[$0] > minimums[$0] }
+    while spare > 0.5, !growing.isEmpty {
+      let share = spare / CGFloat(growing.count)
+      for index in growing {
+        let growth = min(share, natural[index] - widths[index])
+        widths[index] += growth
+        spare -= growth
+      }
+      growing.removeAll { natural[$0] - widths[$0] < 0.5 }
+    }
+    return widths
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) -> CGSize {
@@ -336,11 +393,19 @@ struct TableLayout: Layout {
 // MARK: - Helper Functions
 extension TableView {
   /// Apply typography theming and return themed content for use with ParagraphView
-  private func applyTypographyThemingAndGetContent(_ attributedString: NSAttributedString) -> NSMutableAttributedString {
+  private func applyTypographyThemingAndGetContent(
+    _ attributedString: NSAttributedString,
+    alignment: MarkdownColumnAlignment
+  ) -> NSMutableAttributedString {
     // Apply typography theming for table cells
     let mutableAttributedString = NSMutableAttributedString(attributedString: attributedString)
     let fullRange = NSRange(location: 0, length: mutableAttributedString.length)
     let themeColor = MDColor(config.tableStyle.regularTextColor)
+    if alignment != .leading {
+      let style = NSMutableParagraphStyle()
+      style.alignment = alignment == .center ? .center : .right
+      mutableAttributedString.addAttribute(.paragraphStyle, value: style, range: fullRange)
+    }
 
     // Apply theme color to text that doesn't already have a foreground color
     mutableAttributedString.enumerateAttribute(.foregroundColor, in: fullRange, options: []) { existingColor, range, _ in

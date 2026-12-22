@@ -42,7 +42,7 @@ final class TaskListTests: XCTestCase {
     XCTAssertTrue(items.allSatisfy { $0.checkbox == nil })
   }
 
-  func test_orderedTaskList_keepsCurrentBehavior() async {
+  func test_orderedTaskList_carriesCheckboxStates() async {
     let text = """
     1. [x] completed task
     2. [ ] open task
@@ -53,7 +53,7 @@ final class TaskListTests: XCTestCase {
     guard case .orderedList(_, _, let items) = renderables.first else {
       return XCTFail("Expected the parsed document to start with an ordered list")
     }
-    XCTAssertTrue(items.allSatisfy { $0.checkbox == nil })
+    XCTAssertEqual(items.map(\.checkbox), [.checked, .unchecked])
   }
 
   func test_nestedTaskList_carriesCheckboxStates() async {

@@ -54,13 +54,13 @@ final class CodeBlockCopyTests: XCTestCase {
     let pasteboard = try XCTUnwrap(UIPasteboard(name: name, create: true))
     defer { UIPasteboard.remove(withName: name) }
 
-    XCTAssertTrue(CodeBlockClipboard.write(code, to: pasteboard))
+    XCTAssertTrue(MarkdownClipboard.write(code, to: pasteboard))
     XCTAssertEqual(pasteboard.string, code)
     #elseif canImport(AppKit)
     let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.clearContents() }
 
-    XCTAssertTrue(CodeBlockClipboard.write(code, to: pasteboard))
+    XCTAssertTrue(MarkdownClipboard.write(code, to: pasteboard))
     XCTAssertEqual(pasteboard.string(forType: .string), code)
     #endif
   }

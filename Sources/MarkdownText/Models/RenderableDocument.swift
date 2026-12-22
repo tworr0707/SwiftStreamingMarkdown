@@ -83,7 +83,7 @@ private extension MarkdownRenderable {
       return items.reduce(.empty) { partial, item in
         partial.merging(item.children.latexCompilationSummary)
       }
-    case .table(_, let headers, let rows, _):
+    case .table(_, let headers, let rows, _, _):
       return (headers + rows.flatMap { $0 }).reduce(.empty) {
         $0.merging($1.latexCompilationSummary)
       }
@@ -95,7 +95,7 @@ private extension MarkdownRenderable {
   }
 }
 
-private extension NSAttributedString {
+extension NSAttributedString {
   var selectionText: String {
     let text = string as NSString
     var result = ""
@@ -111,7 +111,7 @@ private extension NSAttributedString {
     return result
   }
 
-  var latexCompilationSummary: LatexCompilationSummary {
+  fileprivate var latexCompilationSummary: LatexCompilationSummary {
     var successes = 0
     var failures = 0
     var codes: Set<LatexCompilationFailureCode> = []
@@ -156,13 +156,13 @@ extension MarkdownRenderable {
       return content.selectionText
     case .latex(_, let content):
       return content.source
-    case .orderedList(_, _, let items):
-      return items.plainText(separator: "\n")
+    case .orderedList(_, let startIndex, let items):
+      return items.plainText { "\(startIndex + UInt($0))." }
     case .unorderedList(_, let items, _):
-      return items.plainText(separator: "\n")
+      return items.plainText { _ in "•" }
     case .codeBlock(_, _, let code):
       return code
-    case .table(_, let headers, let rows, _):
+    case .table(_, let headers, let rows, _, _):
       let headerLine = headers.map { $0.selectionText }.joined(separator: "\t")
       let rowLines = rows.map { row in row.map { $0.selectionText }.joined(separator: "\t") }
       return ([headerLine] + rowLines).joined(separator: "\n")
@@ -177,11 +177,21 @@ extension MarkdownRenderable {
 }
 
 private extension Array where Element == MarkdownListItem {
-  func plainText(separator: String) -> String? {
-    let lines = flatMap { item in
-      item.children.compactMap { $0.plainText }
+  /// Each item with its marker. Later lines indent to the item's text, so
+  /// nesting survives in plain text.
+  func plainText(marker: (Int) -> String) -> String? {
+    let lines = enumerated().map { index, item -> String in
+      var prefix = marker(index)
+      switch item.checkbox {
+      case .checked: prefix += " [x]"
+      case .unchecked: prefix += " [ ]"
+      case .none: break
+      }
+      let content = item.children.compactMap(\.plainText).joined(separator: "\n")
+      let indentation = String(repeating: " ", count: marker(index).count + 1)
+      return prefix + " " + content.replacingOccurrences(of: "\n", with: "\n" + indentation)
     }
-    return lines.isEmpty ? nil : lines.joined(separator: separator)
+    return lines.isEmpty ? nil : lines.joined(separator: "\n")
   }
 }
 
@@ -194,7 +204,7 @@ extension MarkdownRenderable {
       return items.flatMap { $0.attributedStrings() }
     case .unorderedList(_, let items, _):
       return items.flatMap { $0.attributedStrings() }
-    case .table(_, let headers, let rows, _):
+    case .table(_, let headers, let rows, _, _):
       return headers + rows.flatMap { $0 }
     case .blockQuote(_, let children):
       return children.flatMap { $0.extractAttributedStrings() }

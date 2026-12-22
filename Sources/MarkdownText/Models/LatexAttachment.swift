@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import iosMath
 import SwiftUI
 import UniformTypeIdentifiers
 #if canImport(UIKit)
@@ -34,6 +35,44 @@ final class LatexAttachment: NSTextAttachment {
   required init?(coder: NSCoder) {
     nil
   }
+
+  /// The equation's frame relative to the text baseline. `MTMathUILabel`
+  /// centres its content vertically, so the spare height is split evenly.
+  static func baselineBounds(for label: MTMathUILabel) -> CGRect {
+    #if canImport(UIKit)
+    label.sizeToFit()
+    let size = label.bounds.size
+    label.layoutIfNeeded()
+    #elseif canImport(AppKit)
+    let size = label.intrinsicContentSize
+    label.frame.size = size
+    label.layoutSubtreeIfNeeded()
+    #endif
+    let height = size.height.rounded(.up) + 1
+    let descent = label.displayList?.descent ?? 0
+    return CGRect(x: 0, y: -(descent + (height - size.height) / 2), width: size.width.rounded(.up), height: height)
+  }
+
+  #if canImport(AppKit) && !canImport(UIKit)
+  private lazy var textKit1Bounds: CGRect = {
+    let label = MTMathUILabel()
+    label.mathList = compiled.mathList
+    label.displayErrorInline = false
+    label.fontSize = fontSize
+    return Self.baselineBounds(for: label)
+  }()
+
+  /// `ParagraphNSView` lays text out with `NSLayoutManager`, which asks the
+  /// attachment for its bounds instead of the view provider.
+  override func attachmentBounds(
+    for textContainer: NSTextContainer?,
+    proposedLineFragment lineFrag: NSRect,
+    glyphPosition position: NSPoint,
+    characterIndex charIndex: Int
+  ) -> NSRect {
+    textKit1Bounds
+  }
+  #endif
 }
 
 extension LatexAttachment {

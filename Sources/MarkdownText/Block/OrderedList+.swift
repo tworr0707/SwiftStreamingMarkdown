@@ -13,7 +13,8 @@ extension OrderedList: BlockConvertible {
     let nodes: [ListItem] = self.children.compactMap { $0 as? ListItem }
     let items: [MarkdownListItem] = nodes.map { listItem in
       MarkdownListItem(children: listItem.blockConvertibleChildren.map { $0.convert(attributeContainer: attributeContainer, config: config)},
-                       startsWithBold: listItem.startsWithBold)
+                       startsWithBold: listItem.startsWithBold,
+                       checkbox: listItem.checkBox)
     }
     return .orderedList(id: self.id, startIndex: startIndex, items: items)
   }

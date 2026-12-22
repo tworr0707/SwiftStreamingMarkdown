@@ -121,7 +121,11 @@ extension Markdown.Link: InlineConvertible {
     } else {
       // Is a real link, provided as markdown
       container[.link] = url
-      container[.font] = config.inlineStyle.linkTextFont
+      // A link inside a heading, table cell or emphasis keeps that style.
+      let surroundingFont = attributeContainer[.font] as? MDFont
+      if surroundingFont == nil || surroundingFont == config.paragraphStyle.textFonts.normal {
+        container[.font] = config.inlineStyle.linkTextFont
+      }
       container[.foregroundColor] = MDColor(config.inlineStyle.linkTextColor)
       container[.underlineStyle] = config.inlineStyle.linkUnderlineStyle.rawValue
       if isCitation, let title = coder.decode(linkDestination: destination)?.title {
@@ -149,19 +153,13 @@ extension Markdown.LineBreak: InlineConvertible {
 extension Markdown.InlineCode: InlineConvertible {
 
   private var inlineLatexSource: (body: String, literal: String)? {
-    if self.code.hasPrefix(LaTexPreProcessorImpl.inlineDollarPrefix),
-       self.code.hasSuffix(LaTexPreProcessorImpl.inlineDollarSuffix) {
-      let body = String(self.code
-        .dropFirst(LaTexPreProcessorImpl.inlineDollarPrefix.count)
-        .dropLast(LaTexPreProcessorImpl.inlineDollarSuffix.count))
-      return (body, "$\(body)$")
-    }
-    if self.code.hasPrefix(LaTexPreProcessorImpl.inlineSlashPrefix),
-       self.code.hasSuffix(LaTexPreProcessorImpl.inlineSlashSuffix) {
-      let body = String(self.code
-        .dropFirst(LaTexPreProcessorImpl.inlineSlashPrefix.count)
-        .dropLast(LaTexPreProcessorImpl.inlineSlashSuffix.count))
-      return (body, "\\(\(body)\\)")
+    guard self.code.hasPrefix(LaTexPreProcessorImpl.inlineMathMarker) else { return nil }
+    let literal = String(self.code.dropFirst(LaTexPreProcessorImpl.inlineMathMarker.count))
+    for delimiter in LaTexPreProcessorImpl.inlineDelimiters
+    where literal.hasPrefix(delimiter.opening) && literal.hasSuffix(delimiter.closing)
+      && literal.count > delimiter.opening.count + delimiter.closing.count {
+      let body = String(literal.dropFirst(delimiter.opening.count).dropLast(delimiter.closing.count))
+      return (body, literal)
     }
     return nil
   }
@@ -192,12 +190,34 @@ extension Markdown.InlineCode: InlineConvertible {
       }
     }
     var container = attributeContainer
-    container[.font] = config.inlineStyle.codeTextFont
+    container[.font] = codeFont(
+      surroundedBy: attributeContainer[.font] as? MDFont,
+      config: config
+    )
     container[.foregroundColor] = MDColor(config.inlineStyle.codeTextColor)
     container[.backgroundColor] = MDColor(config.inlineStyle.codeBackgroundColor)
     container[.underlineStyle] =  NSUnderlineStyle.patternDot.rawValue
     container[.underlineColor] = MDColor(config.inlineStyle.codeUnderlineColor)
     return NSMutableAttributedString(string: self.code).mergingAttributes(container)
+  }
+
+  /// The configured code font, scaled and emphasised to match the text around it.
+  private func codeFont(surroundedBy font: MDFont?, config: MarkdownRenderConfig) -> MDFont {
+    let codeFont = config.inlineStyle.codeTextFont
+    let paragraphFont = config.paragraphStyle.textFonts.normal
+    guard let font, font != paragraphFont else { return codeFont }
+    let size = codeFont.pointSize * font.pointSize / max(1, paragraphFont.pointSize)
+    #if canImport(UIKit)
+    let emphasis = font.fontDescriptor.symbolicTraits.intersection([.traitBold, .traitItalic])
+    let traits = codeFont.fontDescriptor.symbolicTraits.union(emphasis)
+    let descriptor = codeFont.fontDescriptor.withSymbolicTraits(traits) ?? codeFont.fontDescriptor
+    return MDFont(descriptor: descriptor, size: size)
+    #elseif canImport(AppKit)
+    let emphasis = font.fontDescriptor.symbolicTraits.intersection([.bold, .italic])
+    let traits = codeFont.fontDescriptor.symbolicTraits.union(emphasis)
+    let descriptor = codeFont.fontDescriptor.withSymbolicTraits(traits)
+    return MDFont(descriptor: descriptor, size: size) ?? codeFont
+    #endif
   }
 }
 

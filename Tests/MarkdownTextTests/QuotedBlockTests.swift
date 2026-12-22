@@ -22,8 +22,8 @@ final class QuotedBlockTests: XCTestCase {
 
     XCTAssertEqual(rendered.plainText, """
     Before the list.
-    First item
-    Second item
+    1. First item
+    2. Second item
     After the list.
     """)
   }
@@ -52,7 +52,7 @@ final class QuotedBlockTests: XCTestCase {
           case .orderedList(_, let startIndex, let items) = children.dropFirst().first,
           case .blockQuote(_, let nested) = children.dropFirst(2).first,
           case .unorderedList(_, let tasks, _) = nested.first,
-          case .table(_, _, let rows, _) = children.last else {
+          case .table(_, _, let rows, _, _) = children.last else {
       return XCTFail("Expected the original blocks in order")
     }
     XCTAssertEqual(heading.string, "Heading")

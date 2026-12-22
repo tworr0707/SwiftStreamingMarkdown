@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import Markdown
 
 /// Converts supported math delimiters into Markdown nodes without changing the
 /// TeX body. Compilation happens later, exactly once, when renderables are built.
@@ -20,134 +21,156 @@ extension LaTexPreProcessor {
 final class LaTexPreProcessorImpl: LaTexPreProcessor {
   static let blockSlashLanguage = "blockmath-square"
   static let blockDollarLanguage = "blockmath-dollar"
-  static let inlineSlashPrefix = "\\("
-  static let inlineSlashSuffix = "\\)"
-  static let inlineDollarPrefix = "\\($"
-  static let inlineDollarSuffix = "$\\)"
 
+  /// Marks inline code that this preprocessor generated. A private-use scalar
+  /// keeps an author's own code, such as `` `\(x\)` ``, from rendering as math.
+  static let inlineMathMarker = "\u{F5A7}"
+
+  /// The inline delimiters whose generated code spans the renderer compiles.
+  static let inlineDelimiters: [(opening: String, closing: String)] = [
+    ("\\(", "\\)"), ("\\[", "\\]"), ("$$", "$$"), ("$", "$")
+  ]
+
+  // A block may follow quote markers and one list marker. The body cannot
+  // contain another delimiter, so two separate equations never merge.
+  private static let blockPrefix = #"((?:\h*>)*\h*(?:(?:[-*+]|\d{1,9}[.)])\h+)?)"#
   private static let slashBlock = try! NSRegularExpression(
-    pattern: #"(?ms)^(\h*)\\\[(.+?)\\\]\h*$"#
+    pattern: "(?ms)^" + blockPrefix + #"\\\[((?:(?!\\\]).)+?)\\\]([.,;:]?)\h*$"#
   )
   private static let dollarBlock = try! NSRegularExpression(
-    pattern: #"(?ms)^(\h*)\$\$(.+?)\$\$\h*$"#
+    pattern: "(?ms)^" + blockPrefix + #"\$\$((?:(?!\$\$).)+?)\$\$([.,;:]?)\h*$"#
   )
 
   func process(input: String, matchingRules: [MarkdownParseOption.LatexMatching]) -> String {
     let rules = Set(matchingRules)
-    let blocks = transformOutsideFences(input) { segment in
-      processBlockMath(segment, rules: rules)
-    }
-    return transformOutsideFences(blocks) { segment in
-      processInlineMath(segment, rules: rules)
+    guard Self.mightContainMath(input, rules: rules) else { return input }
+    return transformOutsideCodeBlocks(input) { segment in
+      processSegment(segment, rules: rules)
     }
   }
 
-  private func transformOutsideFences(
+  private static func mightContainMath(
+    _ input: String,
+    rules: Set<MarkdownParseOption.LatexMatching>
+  ) -> Bool {
+    rules.contains { rule in
+      switch rule {
+      case .inlineSlashBracket: input.contains("\\(")
+      case .blockSlashBracket: input.contains("\\[")
+      case .inlineDollar: input.contains("$")
+      case .blockDollar: input.contains("$$")
+      }
+    }
+  }
+
+  /// The Markdown parser decides which lines are code. It handles fences on
+  /// list markers, quoted fences and indented code without a second scanner.
+  private func transformOutsideCodeBlocks(
     _ input: String,
     transform: (String) -> String
   ) -> String {
+    let lines = input.components(separatedBy: "\n")
+    let codeLines = Self.codeBlockLines(in: Document(parsing: input, options: [.disableSmartOpts]))
+    guard !codeLines.isEmpty else { return transform(input) }
     var output: [String] = []
     var ordinary: [String] = []
-    var fence: (marker: String, quoteDepth: Int)?
-
-    func flushOrdinary() {
-      guard !ordinary.isEmpty else { return }
-      output.append(transform(ordinary.joined(separator: "\n")))
-      ordinary.removeAll(keepingCapacity: true)
-    }
-
-    for line in input.components(separatedBy: "\n") {
-      let (quoteDepth, content) = fenceLine(line)
-      if let currentFence = fence, quoteDepth >= currentFence.quoteDepth {
-        output.append(line)
-        if quoteDepth == currentFence.quoteDepth,
-           let character = currentFence.marker.first,
-           content.hasPrefix(currentFence.marker),
-           content.drop(while: { $0 == character }).isEmpty {
-          fence = nil
+    for (index, line) in lines.enumerated() {
+      if codeLines.contains(index + 1) {
+        if !ordinary.isEmpty {
+          output.append(transform(ordinary.joined(separator: "\n")))
+          ordinary.removeAll(keepingCapacity: true)
         }
-        continue
-      }
-      fence = nil
-      if let marker = openingFence(content) {
-        flushOrdinary()
-        fence = (marker, quoteDepth)
         output.append(line)
       } else {
         ordinary.append(line)
       }
     }
-    flushOrdinary()
+    if !ordinary.isEmpty { output.append(transform(ordinary.joined(separator: "\n"))) }
     return output.joined(separator: "\n")
   }
 
-  // Remove quote markers for fence detection only. The parser still needs the
-  // original lines, including any deeper markers that are literal code.
-  private func fenceLine(_ line: String) -> (depth: Int, content: String) {
-    var body = line[...]
-    var depth = 0
-    while true {
-      let candidate = body.drop(while: { $0 == " " })
-      guard body.distance(from: body.startIndex, to: candidate.startIndex) <= 3,
-            candidate.first == ">" else { break }
-      body = candidate.dropFirst()
-      if body.first == " " || body.first == "\t" { body = body.dropFirst() }
-      depth += 1
+  private static func codeBlockLines(in markup: Markup) -> IndexSet {
+    var lines = IndexSet()
+    if markup is CodeBlock, let range = markup.range {
+      // An indented block ends at column 1 of the line after its last line.
+      let last = range.upperBound.column <= 1 ? range.upperBound.line - 1 : range.upperBound.line
+      if last >= range.lowerBound.line { lines.insert(integersIn: range.lowerBound.line...last) }
     }
-    return (depth, body.trimmingCharacters(in: .whitespaces))
+    for child in markup.children where child is BlockMarkup {
+      lines.formUnion(codeBlockLines(in: child))
+    }
+    return lines
   }
 
-  private func processBlockMath(
+  private func processSegment(
     _ input: String,
     rules: Set<MarkdownParseOption.LatexMatching>
   ) -> String {
-    var result = input
+    let source = input as NSString
+    let entire = NSRange(location: 0, length: source.length)
+    var blocks: [(match: NSTextCheckingResult, language: String)] = []
     if rules.contains(.blockSlashBracket) {
-      result = replaceBlocks(
-        in: result,
-        regex: Self.slashBlock,
-        language: Self.blockSlashLanguage
-      )
+      blocks += Self.slashBlock.matches(in: input, range: entire).map { ($0, Self.blockSlashLanguage) }
     }
     if rules.contains(.blockDollar) {
-      result = replaceBlocks(
-        in: result,
-        regex: Self.dollarBlock,
-        language: Self.blockDollarLanguage
-      )
+      blocks += Self.dollarBlock.matches(in: input, range: entire).map { ($0, Self.blockDollarLanguage) }
     }
-    return result
+    blocks.sort { $0.match.range.location < $1.match.range.location }
+
+    var output = ""
+    var cursor = 0
+    for (match, language) in blocks where match.range.location >= cursor {
+      output += processInlineMath(
+        source.substring(with: NSRange(location: cursor, length: match.range.location - cursor)),
+        rules: rules
+      )
+      output += fencedBlock(match, in: source, language: language)
+      cursor = NSMaxRange(match.range)
+    }
+    return output + processInlineMath(source.substring(from: cursor), rules: rules)
   }
 
-  private func replaceBlocks(
-    in input: String,
-    regex: NSRegularExpression,
+  private func fencedBlock(
+    _ match: NSTextCheckingResult,
+    in source: NSString,
     language: String
   ) -> String {
-    let source = input as NSString
-    let matches = regex.matches(
-      in: input,
-      range: NSRange(location: 0, length: source.length)
-    )
-    guard !matches.isEmpty else { return input }
-    let result = NSMutableString(string: input)
-    for match in matches.reversed() {
-      let indentation = source.substring(with: match.range(at: 1))
-      let expression = trimmingDelimiterLines(source.substring(with: match.range(at: 2)))
-      let fenced = "\(indentation)```\(language)\n\(expression)\n\(indentation)```"
-      result.replaceCharacters(in: match.range, with: fenced)
+    let prefix = source.substring(with: match.range(at: 1))
+    let quoteDepth = prefix.filter { $0 == ">" }.count
+    let continuation = String(prefix.map { $0 == ">" || $0.isWhitespace ? $0 : " " })
+    let expression = trimmingDelimiterLines(source.substring(with: match.range(at: 2)))
+    let punctuation = source.substring(with: match.range(at: 3))
+    let body = (expression + punctuation).components(separatedBy: "\n").enumerated().map { index, line in
+      // A body that starts beside its delimiter has no container prefix yet.
+      let isFirstInline = index == 0 && source.substring(with: match.range(at: 2)).hasPrefix(line)
+      if quoteDepth > 0 {
+        return continuation + (isFirstInline ? line : removingQuoteMarkers(from: line, depth: quoteDepth))
+      }
+      let isAfterListMarker = continuation != prefix
+      return isFirstInline && isAfterListMarker ? continuation + line : line
     }
-    return result as String
+    return "\(prefix)```\(language)\n\(body.joined(separator: "\n"))\n\(continuation)```"
+  }
+
+  private func removingQuoteMarkers(from line: String, depth: Int) -> String {
+    var body = line[...]
+    for _ in 0..<depth {
+      let candidate = body.drop(while: { $0 == " " })
+      guard candidate.first == ">" else { break }
+      body = candidate.dropFirst()
+      if body.first == " " { body = body.dropFirst() }
+    }
+    return String(body)
   }
 
   /// Removes only the otherwise-empty line fragments occupied by the opening
   /// and closing delimiters. Whitespace within the TeX body is preserved.
   private func trimmingDelimiterLines(_ expression: String) -> String {
     var lines = expression.components(separatedBy: "\n")
-    if lines.first?.trimmingCharacters(in: .whitespaces).isEmpty == true {
+    if lines.first?.allSatisfy({ $0.isWhitespace }) == true {
       lines.removeFirst()
     }
-    if lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
+    if lines.count > 1, lines.last?.allSatisfy({ $0.isWhitespace || $0 == ">" }) == true {
       lines.removeLast()
     }
     return lines.joined(separator: "\n")
@@ -163,24 +186,38 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
     while cursor < input.endIndex {
       if input[cursor] == "`" {
         let markerEnd = runEnd(of: "`", from: cursor, in: input)
-        let marker = String(input[cursor..<markerEnd])
-        if let close = input[markerEnd...].range(of: marker)?.upperBound {
-          output += String(input[cursor..<close])
-          cursor = close
-          continue
-        }
-        output += String(input[cursor...])
-        break
+        // A code span cannot cross a blank line, so an unmatched backtick
+        // leaves only its own paragraph literal.
+        let paragraphEnd = input.range(of: #"\n[ \t>]*\n"#, options: .regularExpression, range: markerEnd..<input.endIndex)?
+          .lowerBound ?? input.endIndex
+        let length = input.distance(from: cursor, to: markerEnd)
+        let end = closingRunEnd(length: length, from: markerEnd, to: paragraphEnd, in: input) ?? paragraphEnd
+        output += String(input[cursor..<end])
+        cursor = end
+        continue
       }
 
       if rules.contains(.inlineSlashBracket),
-         input[cursor...].hasPrefix(Self.inlineSlashPrefix),
-         !isEscaped(cursor, in: input),
-         let close = matchingSlashSuffix(from: cursor, in: input) {
-        let bodyStart = input.index(cursor, offsetBy: Self.inlineSlashPrefix.count)
-        let body = String(input[bodyStart..<close])
-        output += inlineCode("\(Self.inlineSlashPrefix)\(body)\(Self.inlineSlashSuffix)")
-        cursor = input.index(close, offsetBy: Self.inlineSlashSuffix.count)
+         let match = inlineMatch(opening: "\\(", closing: "\\)", at: cursor, in: input) {
+        output += inlineCode("\\(\(match.body)\\)")
+        cursor = match.end
+        continue
+      }
+
+      // Block delimiters inside a sentence render as inline math. Prose such
+      // as `\[optional\]` or `$$5 to $$10` stays literal.
+      if rules.contains(.blockSlashBracket),
+         let match = inlineMatch(opening: "\\[", closing: "\\]", at: cursor, in: input),
+         looksLikeMath(match.body) {
+        output += inlineCode("\\[\(match.body)\\]")
+        cursor = match.end
+        continue
+      }
+      if rules.contains(.blockDollar),
+         let match = inlineMatch(opening: "$$", closing: "$$", at: cursor, in: input),
+         looksLikeMath(match.body) {
+        output += inlineCode("$$\(match.body)$$")
+        cursor = match.end
         continue
       }
 
@@ -190,7 +227,7 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
         let bodyStart = input.index(after: cursor)
         let body = String(input[bodyStart..<match])
         if looksLikeMath(body) {
-          output += inlineCode("\(Self.inlineDollarPrefix)\(body)\(Self.inlineDollarSuffix)")
+          output += inlineCode("$\(body)$")
           cursor = input.index(after: match)
           continue
         }
@@ -202,21 +239,45 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
     return output
   }
 
-  private func matchingSlashSuffix(
-    from opening: String.Index,
+  private func inlineMatch(
+    opening: String,
+    closing: String,
+    at start: String.Index,
     in input: String
-  ) -> String.Index? {
-    var index = input.index(opening, offsetBy: Self.inlineSlashPrefix.count)
+  ) -> (body: String, end: String.Index)? {
+    guard input[start...].hasPrefix(opening), !isEscaped(start, in: input) else { return nil }
+    let bodyStart = input.index(start, offsetBy: opening.count)
+    var index = bodyStart
     while index < input.endIndex, input[index] != "\n" {
-      if input[index...].hasPrefix(Self.inlineSlashSuffix), !isEscaped(index, in: input) {
-        return index
+      if index > bodyStart, input[index...].hasPrefix(closing), !isEscaped(index, in: input) {
+        return (String(input[bodyStart..<index]), input.index(index, offsetBy: closing.count))
       }
       index = input.index(after: index)
     }
     return nil
   }
 
-  private func inlineCode(_ content: String) -> String {
+  private func closingRunEnd(
+    length: Int,
+    from start: String.Index,
+    to limit: String.Index,
+    in input: String
+  ) -> String.Index? {
+    var index = start
+    while index < limit {
+      guard input[index] == "`" else {
+        index = input.index(after: index)
+        continue
+      }
+      let end = runEnd(of: "`", from: index, in: input)
+      if input.distance(from: index, to: end) == length { return end }
+      index = end
+    }
+    return nil
+  }
+
+  private func inlineCode(_ expression: String) -> String {
+    let content = Self.inlineMathMarker + expression
     var longestRun = 0
     var index = content.startIndex
     while index < content.endIndex {
@@ -257,12 +318,6 @@ final class LaTexPreProcessorImpl: LaTexPreProcessor {
         of: #"\b(?:sin|cos|tan|log|ln|exp|lim|max|min)\b"#,
         options: .regularExpression
       ) != nil
-  }
-
-  private func openingFence(_ line: String) -> String? {
-    guard let character = line.first, character == "`" || character == "~" else { return nil }
-    let marker = line.prefix(while: { $0 == character })
-    return marker.count >= 3 ? String(marker) : nil
   }
 
   private func runEnd(

@@ -38,6 +38,13 @@ extension Markdown.Table: BlockConvertible {
     let headerColumnCount = self.head.childCount
     let isWellFormed = self.body.children.allSatisfy { $0.childCount == headerColumnCount }
     let rawMarkdown = isWellFormed ? self.format() : ""
-    return .table(id: self.id, headers: headerCells, rows: rows, rawMarkdown: rawMarkdown)
+    let alignments = self.columnAlignments.map { alignment -> MarkdownColumnAlignment in
+      switch alignment {
+      case .center: .center
+      case .right: .trailing
+      case .left, .none: .leading
+      }
+    }
+    return .table(id: self.id, headers: headerCells, rows: rows, rawMarkdown: rawMarkdown, alignments: alignments)
   }
 }

@@ -77,15 +77,6 @@ final class LatexViewProvider: NSTextAttachmentViewProvider {
     position: CGPoint
   ) -> CGRect {
     guard let mathLabel = view as? MTMathUILabel else { return .zero }
-    #if canImport(UIKit)
-    mathLabel.sizeToFit()
-    let size = mathLabel.bounds.size
-    #elseif canImport(AppKit)
-    let size = mathLabel.intrinsicContentSize
-    #endif
-    let height = size.height.rounded(.up) + 1.0
-    let font = attributes[.font] as? MDFont ?? MDFont.systemFont(ofSize: fontSize)
-    let yOffset = (font.xHeight - height) / 2.0
-    return CGRect(x: 0, y: yOffset, width: size.width.rounded(.up), height: height)
+    return LatexAttachment.baselineBounds(for: mathLabel)
   }
 }

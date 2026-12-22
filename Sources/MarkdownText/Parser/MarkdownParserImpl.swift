@@ -26,10 +26,11 @@ public final class MarkdownParserImpl: MarkdownParser {
   public func parse(text: String, option: MarkdownParseOption) async -> MarkdownParseResult {
     let targetString = latexPreprocessor.process(input: text, matchingRules: option.latexMatchingRules)
 
-    var result: MarkdownParseResult = MarkdownParseResult(
-      document: Document(parsing: targetString),
-      speculativeRewritten: false
-    )
+    var document = Document(parsing: targetString, options: option.smartPunctuation ? [] : [.disableSmartOpts])
+    if !option.singleTildeStrikethrough {
+      document = SingleTildeRewriter.rewrite(document)
+    }
+    var result = MarkdownParseResult(document: document, speculativeRewritten: false)
 
     if option.speculativeRewrite {
       for rewriter in rewriters {

@@ -12,63 +12,33 @@ struct UnorderedListView: View {
   let nestedLevel: Int
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8, content: {
+    VStack(alignment: .leading, spacing: 8) {
       ForEach(0..<items.count, id: \.self) { idx in
-        HStack(alignment: .centerOfFirstLine, spacing: 1) {
-          bulletView(forListItem: items[idx])
-          if let firstChild = items[idx].children.first {
-            if case .paragraph(_, let contents) = firstChild {
-              // Wrap the SingleBlockView to provide proper baseline alignment
-              ListItemContentWrapper(paragraphContents: contents) {
-                SingleBlockView(renderable: firstChild)
-              }
-              .accessibilityLabel(Text(listItemAccessibilityLabel(for: contents.string, at: idx, checkbox: items[idx].checkbox)))
-            } else {
-              SingleBlockView(renderable: firstChild)
-            }
-          }
-          Spacer()
-        }
-        if items[idx].children.count > 1 {
-          BlockView(renderables: Array(items[idx].children.dropFirst()))
-            .padding([.leading], 0)
-        }
+        let item = items[idx]
+        ListItemRow(
+          children: item.children,
+          spacing: 1,
+          accessibilityLabel: {
+            markdownListAccessibilityLabel(for: $0, at: idx, length: items.count, checkbox: item.checkbox)
+          },
+          marker: { bulletView(forListItem: item) }
+        )
       }
-    })
-    .padding([.leading], CGFloat(nestedLevel) * 8)
+    }
   }
 
   func bulletView(forListItem listItem: MarkdownListItem) -> some View {
     ZStack(alignment: .trailing) {
       if let checkbox = listItem.checkbox {
-        Image(systemName: checkbox == .checked ? "checkmark.square.fill" : "square")
-          .resizable()
-          .frame(width: 12, height: 12)
-          .foregroundStyle( Color.Theme.Foreground.Primary.Primary450)
-          .transition(.opacity)
-      } else if nestedLevel % 2 == 0 {
-        Image(systemName: "circle.fill")
-          .resizable()
-          .frame(width: 4, height: 4)
-          .foregroundStyle( Color.Theme.Foreground.Primary.Primary450)
-          .transition(.opacity)
+        ListCheckbox(checkbox: checkbox)
       } else {
-        Image(systemName: "circle")
+        Image(systemName: nestedLevel.isMultiple(of: 2) ? "circle.fill" : "circle")
           .resizable()
           .frame(width: 4, height: 4)
-          .foregroundStyle( Color.Theme.Foreground.Primary.Primary450)
+          .foregroundStyle(Color.Theme.Foreground.Primary.Primary450)
           .transition(.opacity)
       }
     }.frame(width: 22.0)
-  }
-
-  private func listItemAccessibilityLabel(for content: String, at index: Int, checkbox: MarkdownListItem.Checkbox?) -> String {
-    let label = markdownListAccessibilityLabel(for: content, at: index, length: items.count)
-    switch checkbox {
-    case .checked: return "\(label), \(String.taskListItemChecked)"
-    case .unchecked: return "\(label), \(String.taskListItemUnchecked)"
-    case .none: return label
-    }
   }
 }
 

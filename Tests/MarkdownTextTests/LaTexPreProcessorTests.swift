@@ -51,17 +51,17 @@ final class LaTexPreProcessorTests: XCTestCase {
 
   func testInlineSlashAndDollarMathUseDistinctSentinels() {
     let input = #"Slash \(x^2 + y^2\) and dollar $\alpha + 1$."#
-    let expected = #"Slash `\(x^2 + y^2\)` and dollar `\($\alpha + 1$\)`."#
+    let expected = #"Slash `\#(LaTexPreProcessorImpl.inlineMathMarker)\(x^2 + y^2\)` and dollar `\#(LaTexPreProcessorImpl.inlineMathMarker)$\alpha + 1$`."#
     XCTAssertEqual(preprocessor.process(input: input), expected)
   }
 
   func testSingleLetterDollarMathIsRecognised() {
-    XCTAssertEqual(preprocessor.process(input: "Value $x$."), #"Value `\($x$\)`."#)
+    XCTAssertEqual(preprocessor.process(input: "Value $x$."), #"Value `\#(LaTexPreProcessorImpl.inlineMathMarker)$x$`."#)
   }
 
   func testInlineCodeIsNeverScannedForMath() {
     let input = #"Use `\(not math\)` and `$x^2$`, then render \(y^2\)."#
-    let expected = #"Use `\(not math\)` and `$x^2$`, then render `\(y^2\)`."#
+    let expected = #"Use `\(not math\)` and `$x^2$`, then render `\#(LaTexPreProcessorImpl.inlineMathMarker)\(y^2\)`."#
     XCTAssertEqual(preprocessor.process(input: input), expected)
   }
 
@@ -72,7 +72,7 @@ final class LaTexPreProcessorTests: XCTestCase {
 
   func testMathContainingBackticksUsesALongerCodeFence() {
     let input = #"Render \(\text{`code`}\)."#
-    let expected = #"Render ``\(\text{`code`}\)``."#
+    let expected = #"Render ``\#(LaTexPreProcessorImpl.inlineMathMarker)\(\text{`code`}\)``."#
     XCTAssertEqual(preprocessor.process(input: input), expected)
   }
 
@@ -89,7 +89,7 @@ final class LaTexPreProcessorTests: XCTestCase {
     let formula = "\(not math\)"
     let dollars = "$x^2$"
     ```
-    Outside `\(x^2\)`.
+    Outside `\#(LaTexPreProcessorImpl.inlineMathMarker)\(x^2\)`.
     """#
     XCTAssertEqual(preprocessor.process(input: input), expected)
   }
@@ -119,6 +119,6 @@ final class LaTexPreProcessorTests: XCTestCase {
       input: input,
       matchingRules: [.inlineSlashBracket]
     )
-    XCTAssertEqual(output, #"$$a=b$$, $x$, `\(y\)`, and \[z\]"#)
+    XCTAssertEqual(output, #"$$a=b$$, $x$, `\#(LaTexPreProcessorImpl.inlineMathMarker)\(y\)`, and \[z\]"#)
   }
 }

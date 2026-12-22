@@ -23,7 +23,7 @@ struct CodeBlockView: View {
   let onCodeCopied: (() -> Void)?
 
   @State var copied: Bool = false
-  @State var attributedString: AttributedString?
+  @State private var highlighted: HighlightedCode?
   @StateObject private var taskManager: HighlightTaskManager = HighlightTaskManager()
 
   init(language: String, code: String, onCodeCopied: (() -> Void)? = nil) {
@@ -32,10 +32,28 @@ struct CodeBlockView: View {
     self.onCodeCopied = onCodeCopied
   }
 
-  private func updateAttributedString(code: String, scheme: ColorScheme) async {
+  /// The parser keeps the newline before the closing fence. Showing it would
+  /// add a blank line until highlighting finishes.
+  private var displayCode: String { Self.trimmed(code) }
+
+  private static func trimmed(_ code: String) -> String {
+    code.hasSuffix("\n") ? String(code.dropLast()) : code
+  }
+
+  /// Highlighted text only for the current code. While code streams in, the
+  /// new tail stays plain until its own highlighting is ready.
+  private var displayText: AttributedString {
+    guard let highlighted, displayCode.hasPrefix(highlighted.code) else {
+      return AttributedString(displayCode)
+    }
+    return highlighted.text + AttributedString(String(displayCode.dropFirst(highlighted.code.count)))
+  }
+
+  private func updateHighlight(code: String, scheme: ColorScheme) async {
     let colors = config.codeBlockConfig.theme.highlightColors(for: scheme)
-    await taskManager.enqueueCode(code, colors: colors) { newAttributedString in
-      self.attributedString = newAttributedString
+    await taskManager.enqueueCode(code, language: language, colors: colors) { result in
+      guard displayCode.hasPrefix(result.code) else { return }
+      highlighted = result
     }
   }
 
@@ -52,12 +70,12 @@ struct CodeBlockView: View {
     ScrollView(.horizontal) {
       HStack(alignment: .top) {
         if #available(iOS 16.1, *) {  // Minimum version for HighlightSwift
-          Text(attributedString ?? AttributedString(code))
+          Text(displayText)
             .font(config.codeBlockConfig.codeTextFonts)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-          Text(code)
+          Text(displayCode)
             .font(config.codeBlockConfig.codeTextFonts)
             .foregroundStyle(Color.Theme.Component.CodeBlock.Foreground.FunctionParameter)
             .transition(.opacity)
@@ -85,7 +103,7 @@ struct CodeBlockView: View {
         Button {
           copied = performCodeBlockCopy(
             code: code,
-            write: { CodeBlockClipboard.write($0) },
+            write: { MarkdownClipboard.write($0) },
             onCodeCopied: onCodeCopied
           )
         } label: {
@@ -138,40 +156,25 @@ struct CodeBlockView: View {
     })
     .onChange(of: code, perform: { value in
       Task {
-        await updateAttributedString(code: value, scheme: colorScheme)
+        await updateHighlight(code: Self.trimmed(value), scheme: colorScheme)
       }
     })
     .onChange(of: colorScheme, perform: { newValue in
       Task {
-        await updateAttributedString(code: code, scheme: newValue)
+        await updateHighlight(code: displayCode, scheme: newValue)
       }
     })
     .onChange(of: config, perform: { _ in
       Task {
-        await updateAttributedString(code: code, scheme: colorScheme)
+        await updateHighlight(code: displayCode, scheme: colorScheme)
       }
     })
     .onAppear(perform: {
       Task {
-        await updateAttributedString(code: code, scheme: colorScheme)
+        await updateHighlight(code: displayCode, scheme: colorScheme)
       }
     })
   }
-}
-
-enum CodeBlockClipboard {
-
-  #if canImport(UIKit)
-  static func write(_ code: String, to pasteboard: UIPasteboard = .general) -> Bool {
-    pasteboard.string = code
-    return true
-  }
-  #elseif canImport(AppKit)
-  static func write(_ code: String, to pasteboard: NSPasteboard = .general) -> Bool {
-    pasteboard.clearContents()
-    return pasteboard.setString(code, forType: .string)
-  }
-  #endif
 }
 
 func performCodeBlockCopy(

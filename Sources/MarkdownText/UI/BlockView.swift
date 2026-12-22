@@ -67,10 +67,11 @@ struct SingleBlockView: View {
                       code: code)
       case .thematicBreak:
         ThematicBreakView()
-      case .table(_, let headers, let rows, let rawMarkdown):
+      case .table(_, let headers, let rows, let rawMarkdown, let alignments):
         TableView(headings: headers,
                   rows: rows,
-                  rawMarkdown: rawMarkdown)
+                  rawMarkdown: rawMarkdown,
+                  alignments: alignments)
       case .blockQuote(_, let children):
         BlockQuoteView(children: children)
       case .image(let id, let data):
