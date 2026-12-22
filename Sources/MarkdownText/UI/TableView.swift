@@ -134,9 +134,11 @@ struct TableView: View {
     }
   }
 
+  private var hasListener: Bool { controller?.hasListener == true }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if controller != nil {
+      if hasListener {
         scrollView.onTapGesture {
           withAnimation(.easeInOut(duration: 0.2)) {
             isExpanded.toggle()
@@ -146,7 +148,7 @@ struct TableView: View {
         scrollView
       }
 
-      if controller == nil || isExpanded {
+      if !hasListener || isExpanded {
         HStack(spacing: 0) {
           tableCopyButton
           tableDownloadButton
@@ -186,8 +188,11 @@ struct TableView: View {
 
   private var tableCopyButton: some View {
     Button(action: {
-      guard MarkdownClipboard.write(content.markdown) else { return }
-      controller?.onTableCopyTap(content: rawMarkdown)
+      if hasListener {
+        controller?.onTableCopyTap(content: rawMarkdown)
+      } else {
+        guard MarkdownClipboard.write(content.markdown) else { return }
+      }
       isCopyPressed = true
       withAnimation(.easeInOut(duration: 0.2)) {
         isCopyScaled = true
@@ -222,8 +227,11 @@ struct TableView: View {
 
   private var tableDownloadButton: some View {
     Button(action: {
-      isExporting = true
-      controller?.onTableDownloadTap(content: rawMarkdown)
+      if hasListener {
+        controller?.onTableDownloadTap(content: rawMarkdown)
+      } else {
+        isExporting = true
+      }
     }, label: {
       Image("downloadArrow", bundle: .module)
         .renderingMode(.template)

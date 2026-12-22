@@ -53,6 +53,15 @@ final class BlockMathLayoutTests: XCTestCase {
                    "The hint must disappear when the complete equation fits")
   }
 
+  func testQuotedFractionUsesItsFullIntrinsicSize() async throws {
+    let fixture = try Fixture(equation: #"\frac{a}{b}"#, pointSize: 15, width: 320, quoted: true)
+    defer { fixture.close() }
+    try await fixture.settle()
+    let label = try XCTUnwrap(fixture.mathLabel)
+    XCTAssertGreaterThanOrEqual(label.bounds.height + 0.5, label.intrinsicContentSize.height)
+    XCTAssertGreaterThanOrEqual(label.bounds.width + 0.5, label.intrinsicContentSize.width)
+  }
+
   private struct Content: View {
     let document: RenderableDocument
     let pointSize: CGFloat
@@ -81,9 +90,10 @@ final class BlockMathLayoutTests: XCTestCase {
     #endif
     private var width: CGFloat
 
-    init(equation: String, pointSize: CGFloat, width: CGFloat) throws {
+    init(equation: String, pointSize: CGFloat, width: CGFloat, quoted: Bool = false) throws {
       let compiled = try CompiledLatex.compile(equation).get()
-      document = RenderableDocument(renderables: [.latex(id: "equation", content: compiled)])
+      let math = MarkdownRenderable.latex(id: "equation", content: compiled)
+      document = RenderableDocument(renderables: quoted ? [.blockQuote(id: "quote", children: [math])] : [math])
       self.width = width
       let content = Content(document: document, pointSize: pointSize, width: width)
       #if canImport(UIKit)

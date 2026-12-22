@@ -168,6 +168,30 @@ final class MarkdownRepairTests: XCTestCase {
     XCTAssertTrue(content.csv.hasPrefix("L,C,R\r\na,b | c,\"1,2\"\r\nshort"))
   }
 
+  func testDocumentShowsBuiltInTableActionsWithoutAListener() async {
+    let rendered = await render("| Heading |\n| --- |\n| Value |")
+    let builtIn = DocumentView(renderableDocument: rendered).frame(width: 400)
+    let delegated = DocumentView(renderableDocument: rendered, listener: TableListener()).frame(width: 400)
+    #if canImport(UIKit)
+    let size = CGSize(width: 400, height: 1000)
+    let builtInHeight = UIHostingController(rootView: builtIn).sizeThatFits(in: size).height
+    let delegatedHeight = UIHostingController(rootView: delegated).sizeThatFits(in: size).height
+    #else
+    let builtInHeight = NSHostingView(rootView: builtIn).fittingSize.height
+    let delegatedHeight = NSHostingView(rootView: delegated).fittingSize.height
+    #endif
+    XCTAssertGreaterThanOrEqual(builtInHeight - delegatedHeight, 32)
+  }
+
+  private struct TableListener: MarkdownListener {
+    func onRender(markdown: RenderableDocument) async {}
+    func onTableCopyTap(content: String) async {}
+    func onTableDownloadTap(content: String) async {}
+    func onContextMenuAppear(id: String, selectedContent: String) async {}
+    func onContextMenuTap(id: String, selectedContent: String) async {}
+    func onImageTap(image: MarkdownImage) async {}
+  }
+
   // MARK: Lists
 
   func testPlainTextKeepsMarkersCheckboxesAndNesting() async {

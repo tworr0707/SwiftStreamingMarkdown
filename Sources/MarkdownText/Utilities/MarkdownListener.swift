@@ -32,6 +32,8 @@ public extension MarkdownListener {
 public final class MarkdownController: ObservableObject {
 
   private let listener: MarkdownListener?
+  var hasListener: Bool { listener != nil }
+
   private var continuation: AsyncStream<RenderableDocument>.Continuation?
   private var listenerTask: Task<Void, Never>?
 
