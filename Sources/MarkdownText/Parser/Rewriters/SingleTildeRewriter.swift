@@ -10,16 +10,22 @@ import Markdown
 enum SingleTildeRewriter {
 
   static func rewrite(_ document: Document) -> Document {
-    rewriteChildren(of: document) as? Document ?? document
+    rewrite(document)?.first as? Document ?? document
   }
 
-  private static func rewriteChildren(of markup: Markup) -> Markup {
-    guard markup.childCount > 0 else { return markup }
-    return markup.withUncheckedChildren(markup.children.flatMap { child -> [Markup] in
-      let rewritten = rewriteChildren(of: child)
-      guard child is Strikethrough, delimiterLength(of: child) == 1 else { return [rewritten] }
-      return [Text("~")] + Array(rewritten.children) + [Text("~")]
-    })
+  private static func rewrite(_ markup: Markup) -> [Markup]? {
+    var changed = false
+    let children = markup.children.flatMap { child -> [Markup] in
+      guard let replacement = rewrite(child) else { return [child] }
+      changed = true
+      return replacement
+    }
+    if markup is Strikethrough, delimiterLength(of: markup) == 1 {
+      return [Text("~")] + children + [Text("~")]
+    }
+    guard changed else { return nil }
+    // Replacing an attached node also rebuilds all of its ancestors.
+    return [markup.detachedFromParent.withUncheckedChildren(children)]
   }
 
   private static func delimiterLength(of markup: Markup) -> Int? {

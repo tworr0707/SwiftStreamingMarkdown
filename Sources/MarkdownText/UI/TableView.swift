@@ -146,7 +146,7 @@ struct TableView: View {
         scrollView
       }
 
-      if isExpanded {
+      if controller == nil || isExpanded {
         HStack(spacing: 0) {
           tableCopyButton
           tableDownloadButton
@@ -233,6 +233,7 @@ struct TableView: View {
     })
     .frame(width: 32, height: 32)
     .contentShape(Rectangle())
+    .accessibilityLabel(Text("Download CSV"))
     .fileExporter(
       isPresented: $isExporting,
       document: MarkdownTableFile(csv: content.csv),

@@ -53,11 +53,13 @@ struct SingleBlockView: View {
           HStack(spacing: 0) {
             BlockMathView(compiled: compiled, color: config.paragraphStyle.textColor,
                           pointSize: config.paragraphStyle.textFonts.normal.pointSize)
+              .fixedSize()
             Spacer()
           }
           .markdownHorizontalScrollContent()
         }
         .markdownHorizontalScrollViewport(overflowHint: "Scroll to see full equation")
+        .fixedSize(horizontal: false, vertical: true)
       case .orderedList(_, let startIndex, let items):
         OrderedListView(items: items, startIndex: startIndex)
       case .unorderedList(_, let items, let nestedLevel):

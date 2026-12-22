@@ -27,7 +27,7 @@ public final class MarkdownParserImpl: MarkdownParser {
     let targetString = latexPreprocessor.process(input: text, matchingRules: option.latexMatchingRules)
 
     var document = Document(parsing: targetString, options: option.smartPunctuation ? [] : [.disableSmartOpts])
-    if !option.singleTildeStrikethrough {
+    if !option.singleTildeStrikethrough, targetString.utf8.contains(126) {
       document = SingleTildeRewriter.rewrite(document)
     }
     var result = MarkdownParseResult(document: document, speculativeRewritten: false)
